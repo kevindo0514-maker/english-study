@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>英語単語帳：総合学習ツール</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1f2937; /* Dark mode background */
+            color: #f3f4f6;
+        }
+        /* Custom scrollbar for dark mode */
+        #wordList::-webkit-scrollbar {
+            width: 8px;
+        }
+        #wordList::-webkit-scrollbar-thumb {
+            background-color: #4b5563;
+            border-radius: 4px;
+        }
+        #wordList::-webkit-scrollbar-track {
+            background-color: #374151;
+        }
+        .tab-button.active {
+            border-bottom: 2px solid #a78bfa;
+            color: #a78bfa;
+        }
+        .card-flip {
+            transform: rotateY(180deg);
+        }
+        .flashcard-content {
+            backface-visibility: hidden;
+            transition: transform 0.6s;
+        }
+        /* Style for the quiz options after checking */
+        .correct-answer {
+            background-color: #10b981 !important; /* Green 500 */
+        }
+        .incorrect-answer {
+            background-color: #ef4444 !important; /* Red 500 */
+        }
+        .tip-box {
+            border-left: 4px solid #fcd34d; /* Amber 300 */
+            background-color: #374151; /* Gray 700 slightly darker */
+        }
+        /* Style for the learning tips */
+        .learning-section {
+            background-color: #273344;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto bg-gray-800 rounded-xl shadow-2xl overflow-hidden">
+        <header class="p-4 border-b border-gray-700">
+            <h1 class="text-2xl font-bold text-gray-100">英語単語帳</h1>
+        </header>
+
+        <!-- Tab Navigation -->
+        <nav class="flex border-b border-gray-700">
+            <button id="tabList" onclick="switchTab('list')" class="tab-button active flex-1 py-3 text-center font-medium text-gray-300 hover:bg-gray-700 transition duration-150">単語リスト</button>
+            <button id="tabPronunciation" onclick="switchTab('pronunciation')" class="tab-button flex-1 py-3 text-center font-medium text-gray-300 hover:bg-gray-700 transition duration-150">発音練習</button>
+            <button id="tabExam" onclick="switchTab('exam')" class="tab-button flex-1 py-3 text-center font-medium text-gray-300 hover:bg-gray-700 transition duration-150">試験</button>
+            <button id="tabTips" onclick="switchTab('tips')" class="tab-button flex-1 py-3 text-center font-medium text-gray-300 hover:bg-gray-700 transition duration-150">学習のコツ</button>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main id="contentArea" class="p-6 md:p-8 min-h-[600px] relative">
+            <!-- Loading Indicator -->
+            <div id="ttsLoader" class="hidden absolute inset-0 bg-gray-900/80 flex items-center justify-center z-20 rounded-xl">
+                <svg class="animate-spin h-8 w-8 text-indigo-400 mr-3" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span class="text-indigo-400">音声生成中...</span>
+            </div>
+
+            <!-- Content for each tab will be injected here -->
+        </main>
+    </div>
+
+    <script>
+        // --- 1. Stable TTS Function using External Service (Google Translate TTS) ---
+
+        let currentAudio = null;
+        const ttsLoader = document.getElementById('ttsLoader');
+        const synth = window.speechSynthesis;
+        
+        // Google翻訳TTSのURLを生成し、Audioタグで直接再生するシンプル構造に変更
+        async function speak(text) {
+            if (!text) return;
+            
+            // 既存の音声を停止
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio.remove(); // 要素をDOMから削除
+                currentAudio = null;
+            }
+
+            // Google翻訳TTSのURLを生成
+            const encodedText = encodeURIComponent(text);
+            const audioUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodedText}`;
+
+            try {
+                // 1. Loading表示
+                ttsLoader.classList.remove('hidden');
+
+                // 2. 新しいAudio要素を作成
+                const audio = document.createElement('audio');
+                audio.src = audioUrl;
+                audio.style.display = 'none';
+                document.body.appendChild(audio);
+                currentAudio = audio; // 現在のAudioとして設定
+
+                // 3. 再生を試行
+                await audio.play();
+
+                // 4. イベントリスナーを設定
+                audio.onended = () => {
+                    ttsLoader.classList.add('hidden');
+                    audio.remove(); 
+                    if (currentAudio === audio) currentAudio = null;
+                };
+
+                audio.onerror = (e) => {
+                    ttsLoader.classList.add('hidden');
+                    audio.remove();
+                    if (currentAudio === audio) currentAudio = null;
+                    console.error("Audio playback error:", e);
+                    alert('音声の読み込みまたは再生に失敗しました。ネットワーク接続を確認してください。');
+                };
+
+            } catch (error) {
+                ttsLoader.classList.add('hidden');
+                console.error("TTS再生エラー:", error);
+                alert('音声再生中に予期せぬエラーが発生しました。ネットワーク接続を確認し、再度お試しください。');
+            }
+        }
+        
+        // --- 2. Data Definition (Base 70 words + 20 TOEFL words = 90 words) ---
+
+        const baseVocabulary = [
+            // Original 43 words
+            { en: "amass", jp: "集める、蓄積する", pos: "動詞", definition: "金銭や情報などを大量に集めること。", pron: "アマス" },
+            { en: "subside", jp: "静まる、治まる、沈下する", pos: "動詞", definition: "激しいものが勢いを失い、静かになること。下に座るイメージ。", pron: "サブサイド" },
+            { en: "stagger", jp: "よろめく、よろめかせる", pos: "動詞", definition: "バランスを崩して不安定に歩くこと。", pron: "スタガー" },
+            { en: "excrete", jp: "排泄する、分泌する", pos: "動詞", definition: "体内の不要なものを体外へ出すこと。", pron: "エクスクリート" },
+            { en: "inter", jp: "埋葬する", pos: "動詞", definition: "死体を地面に埋めること。", pron: "インター" },
+            { en: "exorcise", jp: "追い払う、悪魔払いをする", pos: "動詞", definition: "悪霊や悪い考えを追い出すこと。", pron: "エクソサイズ" },
+            { en: "chisel", jp: "彫る、不正をする", pos: "動詞", definition: "道具で物を削る、または不正行為で騙すこと。", pron: "チゼル" },
+            { en: "rescind", jp: "無効にする、取り消す", pos: "動詞", definition: "法律、契約、決定などを公式に撤回すること。", pron: "リッシンド" },
+            { en: "persecute", jp: "迫害する", pos: "動詞", definition: "人種や宗教に基づいて、苦痛や苦難を与え続けること。", pron: "パーシキュート" },
+            { en: "secede", jp: "脱退する、分離する", pos: "動詞", definition: "政党や国家などの大きな組織から正式に分離して離脱すること。", pron: "シシード" },
+            { en: "acclimate", jp: "慣れる、順応する", pos: "動詞", definition: "新しい気候や環境に体を慣らすこと。", pron: "アクライメイト" },
+            { en: "untangle", jp: "解決する、ほどく", pos: "動詞", definition: "もつれた糸や、複雑な問題を解決すること。", pron: "アンタングル" },
+            { en: "daunt", jp: "威圧する、くじく", pos: "動詞", definition: "恐怖や困難によって、人の勇気や自信を失わせること。", pron: "ドーント" },
+            { en: "bicker", jp: "口論する（些細なこと）", pos: "動詞", definition: "取るに足らないことで言い争う、小競り合いをすること。", pron: "ビッカー" },
+            { en: "wrangle", jp: "口論する、激しい口論", pos: "動詞", definition: "長く続く、または激しい口論や論争。", pron: "ラングル" },
+            { en: "delude", jp: "だます、欺く", pos: "動詞", definition: "誤った希望や信念を与えて、人を思い込ませること。", pron: "ディルード" },
+            { en: "vilify", jp: "けなす、中傷する", pos: "動詞", definition: "卑劣な言葉で人を悪者にする、非難すること。", pron: "ヴィリファイ" },
+            { en: "sprain", jp: "捻挫する", pos: "動詞", definition: "関節の靭帯を痛めること。", pron: "スプレイン" },
+            { en: "strain", jp: "酷使する、漉す", pos: "動詞", definition: "筋肉や目を無理に引っ張って負担をかける、または液体を濾過すること。", pron: "ストレイン" },
+            { en: "hail", jp: "歓迎する、呼びかける", pos: "動詞", definition: "大声で呼びかける、または盛大に迎えること。", pron: "ヘイル" },
+            { en: "culpable", jp: "とがめられるべき、責任がある", pos: "形容詞", definition: "罪や非難を受ける責任があること。", pron: "カルパブル" },
+            { en: "bombastic", jp: "大げさな、もったいぶった", pos: "形容詞", definition: "言葉や態度が誇張され、中身がないこと。", pron: "ボンバスティック" },
+            { en: "clockwise", jp: "時計回りの、右回りに", pos: "形容詞", definition: "時計の針が進む方向であること。", pron: "クロックワイズ" },
+            { en: "superfluous", jp: "余分な、不必要な", pos: "形容詞", definition: "必要量を超えて存在すること。", pron: "スーパーフルーアス" },
+            { en: "sidereal", jp: "恒星の、星の", pos: "形容詞", definition: "恒星や星の動きに関するもの。", pron: "シディリアル" },
+            { en: "extemporaneous", jp: "即興の、その場限りの", pos: "形容詞", definition: "事前の準備なしに、その場で行われること。", pron: "エクステンポレイニアス" },
+            { en: "generic", jp: "一般的な、総称の", pos: "形容詞", definition: "特定のブランド名を持たず、広い範囲を指すこと。", pron: "ジェネリック" },
+            { en: "circumlocution", jp: "遠回しな言い方", pos: "名詞", definition: "直接的ではなく、回りくどい言い方をすること。", pron: "サーカムロキューション" },
+            { en: "conjecture", jp: "推測", pos: "名詞", definition: "不確実な情報に基づいて憶測すること。", pron: "コンジェクチャー" },
+            { en: "rumination", jp: "反芻、反復", pos: "名詞", definition: "考えを何度も繰り返し巡らせること。", pron: "ルーミネイション" },
+            { en: "tact", jp: "機転、如才（じょさい）", pos: "名詞", definition: "他人の感情を害さないように、デリケートな状況で振る舞う能力。", pron: "タクト" },
+            { en: "euphoria", jp: "幸福感、無上の喜び", pos: "名詞", definition: "一時的で極端に高揚した幸福な感情。", pron: "ユーフォリア" },
+            { en: "nadir", jp: "どん底、天底", pos: "名詞", definition: "人生や状況の最低点。", pron: "ネィディア" },
+            { en: "ration", jp: "支給、配給", pos: "名詞", definition: "不足している物資を公平に分け与えること。", pron: "ラション" },
+            { en: "subsidy", jp: "補助金、助成金", pos: "名詞", definition: "政府などが特定の目的のために企業や個人に提供する金銭的援助。", pron: "サブシディ" },
+            { en: "tenet", jp: "教義、主義", pos: "名詞", definition: "集団や組織が守る根本的な原則や信念。", pron: "テネット" },
+            { en: "pragmatist", jp: "実用主義者", pos: "名詞", definition: "理論より実践や結果を重視する人。", pron: "プラグマティスト" },
+            { en: "adjunct", jp: "付属物、補助員", pos: "名詞", definition: "主要なものに付け足された補助的なもの。", pron: "アジャンクト" },
+            { en: "malnutrition", jp: "栄養失調", pos: "名詞", definition: "栄養状態が悪いこと。", pron: "マルニュートリション" },
+            { en: "homestead", jp: "自営農場、家屋敷", pos: "名詞", definition: "家族が住み、働く土地や農場。", pron: "ホームステッド" },
+            { en: "torrent", jp: "急流、土砂降り", pos: "名詞", definition: "水や雨が急激に大量に流れること。", pron: "トーレント" },
+            { en: "swine", jp: "ブタ、不快なもの", pos: "名詞", definition: "ブタの集合名詞、または卑劣な人を指す。", pron: "スワイン" },
+            { en: "income distribution", jp: "所得配分", pos: "名詞", definition: "収入を社会全体で分配すること。", pron: "インカム ディストリビューション" },
+            { en: "citrus fruit", jp: "柑橘類", pos: "名詞", definition: "レモン、オレンジなどの果物。", pron: "シトラス フルーツ" },
+            { en: "antibody", jp: "抗体", pos: "名詞", definition: "病原体に対抗するために体内で作られる物質。", pron: "アンティボディ" },
+            { en: "porcelain", jp: "磁器", pos: "名詞", definition: "半透明で硬い、高級な焼き物。", pron: "ポーセリン" },
+            { en: "narcotic", jp: "麻薬、鎮静剤", pos: "名詞", definition: "眠気を誘い、痛みを麻痺させる薬物。", pron: "ナーコティック" },
+            { en: "centrist", jp: "中道派（の人）", pos: "名詞", definition: "政治的な意見が極端ではない、中央の立場を取る人。", pron: "セントリスト" },
+            { en: "hemorrhage", jp: "出血、大量出血", pos: "名詞", definition: "血管が破れて多量の血液が流出すること。", pron: "ヘモリッジ" },
+            { en: "dehydration", jp: "脱水症状", pos: "名詞", definition: "体内の水分が不足した状態。", pron: "ディハイドレーション" },
+            { en: "caucus", jp: "幹部会、総会", pos: "名詞", definition: "特定の政党の指導者やメンバーが集まる会議。", pron: "コーカス" },
+            // Added 13 words from last image
+            { en: "dexterous", jp: "器用な、熟練した", pos: "形容詞", definition: "手先が器用である、または技能に熟練していること。", pron: "デクスタラス" },
+            { en: "proxy", jp: "代理人、委任", pos: "名詞", definition: "他人の代わりに権限を行使する人や行為。", pron: "プロクシ" },
+            { en: "insectivore", jp: "食虫動物", pos: "名詞", definition: "昆虫を主食とする動物。", pron: "インセクティヴォア" },
+            { en: "numerator", jp: "（分数の）分子", pos: "名詞", definition: "分数において分母の上に書かれる数。", pron: "ニューメレイター" },
+            { en: "rife", jp: "はびこって、満ちて", pos: "形容詞", definition: "悪いものや不快なものが広く蔓延している状態。", pron: "ライフ" },
+            { en: "cardboard", jp: "ボール紙、厚紙", pos: "名詞", definition: "厚くて硬い紙の素材。", pron: "カードボード" },
+            { en: "deduct", jp: "差し引く、控除する", pos: "動詞", definition: "合計金額などから一部の金額を取り除くこと。", pron: "ディダクト" },
+            { en: "abase", jp: "へりくだる、地位を下げる", pos: "動詞", definition: "自分自身を卑下する、または他人の地位を下げること。", pron: "アベイス" },
+            { en: "neurosis", jp: "神経症、ノイローゼ", pos: "名詞", definition: "不安や強迫観念を特徴とする精神疾患。", pron: "ニューローシス" },
+            { en: "amalgamate", jp: "合併する、合同する", pos: "動詞", definition: "複数の組織や企業が一つに結合すること。", pron: "アマルガメイト" },
+            { en: "piling", jp: "（運河など）集積的に杭打ちする工事", pos: "名詞", definition: "建物の基礎などを固めるために杭を打ち込む工事。", pron: "パイリング" },
+            { en: "resin", jp: "樹脂、松やに", pos: "名詞", definition: "植物から分泌される粘着性のある物質。", pron: "レジン" },
+            { en: "moratorium", jp: "（政府などによる）一時停止、支払猶予", pos: "名詞", definition: "公式な活動や債務の支払いを一時的に停止すること。", pron: "モラトリアム" },
+            // Added 14 words from final image
+            { en: "enumerate", jp: "列挙する、数え上げる", pos: "動詞", definition: "リストや詳細を一つ一つ数え上げること。", pron: "イニューメレイト" },
+            { en: "binary star", jp: "2連星", pos: "名詞", definition: "共通の重心の周りを公転する2つの星。", pron: "バイナリー・スター" },
+            { en: "iterate", jp: "繰り返す", pos: "動詞", definition: "過程や手順を繰り返すこと。", pron: "イタレイト" },
+            { en: "pedagogic", jp: "教育的な、学術的な", pos: "形容詞", definition: "教育の方法や理論に関するもの。", pron: "ペダゴジック" },
+            { en: "sheer", jp: "全くの、純粋な / 薄い", pos: "形容詞", definition: "完全に、または非常に薄いこと。", pron: "シアー" },
+            { en: "extricate", jp: "解放する、脱出させる", pos: "動詞", definition: "困難な状況や束縛から解放すること。", pron: "エクストリケイト" },
+            { en: "encroachment", jp: "侵入、侵害、浸食", pos: "名詞", definition: "他人の権利や財産を徐々に侵害すること。", pron: "エンクローチメント" },
+            { en: "bedraggled", jp: "泥に汚れた、ぬれた", pos: "形容詞", definition: "泥や雨で汚れてだらしなくなっている様子。", pron: "ベドラッグルド" },
+            { en: "acidulous", jp: "辛口な、少し酸味のある", pos: "形容詞", definition: "少し酸っぱい、または皮肉で辛辣な調子のこと。", pron: "アシデュラス" },
+            { en: "drone", jp: "雄バチ / 怠け者 / 低い音", pos: "名詞", definition: "オスの蜂、または単調で低いブーンという音。", pron: "ドローン" },
+            { en: "implausible", jp: "信じ難い、本当とは思えない", pos: "形容詞", definition: "信用できない、まことしやかでないこと。", pron: "インプローザブル" },
+            { en: "perennial plant", jp: "多年性植物（草本）", pos: "名詞", definition: "2年以上生存し続ける植物。", pron: "ペレニアル・プラント" },
+            { en: "dissertation", jp: "学位論文、博士論文", pos: "名詞", definition: "大学の学位取得のために提出される長文の論文。", pron: "ディサーテイション" },
+            { en: "list", jp: "リスト、一覧表", pos: "名詞", definition: "項目を列挙したもの。", pron: "リスト" },
+        ];
+        
+        // TOEFL/難易度高めの追加語彙 (約20語)
+        const toeflVocabulary = [
+            { en: "austerity", jp: "緊縮財政、厳しさ", pos: "名詞", definition: "経済的な困難に対処するための、厳格な支出削減。", pron: "オーステリティ" },
+            { en: "ephemeral", jp: "儚い、短命な", pos: "形容詞", definition: "ごく短い期間しか続かないこと。", pron: "エフェメラル" },
+            { en: "paradigm", jp: "規範、パラダイム", pos: "名詞", definition: "特定の分野における思考や行動の基本的な枠組みや模範。", pron: "パラダイム" },
+            { en: "ambiguous", jp: "曖昧な、多義的な", pos: "形容詞", definition: "複数の解釈が可能で、意味がはっきりしないこと。", pron: "アンビギュアス" },
+            { en: "mitigate", jp: "軽減する、和らげる", pos: "動詞", definition: "事態をより軽度にする、または痛みを和らげること。", pron: "ミティゲイト" },
+            { en: "precedent", jp: "先例、判例", pos: "名詞", definition: "今後の判断の基準となる、過去の事例。", pron: "プレシデント" },
+            { en: "indolent", jp: "怠惰な、ものぐさな", pos: "形容詞", definition: "働くことや努力を嫌う性質。", pron: "インドレント" },
+            { en: "obfuscate", jp: "不明瞭にする、曖昧にする", pos: "動詞", definition: "意図的に物事を分かりにくくすること。", pron: "オブファスケイト" },
+            { en: "ubiquitous", jp: "どこにでもある、遍在する", pos: "形容詞", definition: "同時にあらゆる場所に存在していること。", pron: "ユビキタス" },
+            { en: "venerate", jp: "尊敬する、崇拝する", pos: "動詞", definition: "深く尊敬し、崇めること。", pron: "ヴェネレイト" },
+            { en: "conundrum", jp: "難問、なぞなぞ", pos: "名詞", definition: "解決が極めて難しい問題や、厄介な状況。", pron: "コナンドラム" },
+            { en: "furtive", jp: "こそこそした、秘密の", pos: "形容詞", definition: "人目を忍んで秘密裏に行われること。", pron: "ファーティブ" },
+            { en: "exacerbate", jp: "悪化させる", pos: "動詞", definition: "既にある問題や悪い状況をさらにひどくすること。", pron: "エグザサーベイト" },
+            { en: "censure", jp: "非難、酷評", pos: "名詞", definition: "公式に強い不承認や非難を表明すること。", pron: "センシュア" },
+            { en: "disparate", jp: "異種の、全く異なる", pos: "形容詞", definition: "性質が根本的に異なり、比較できないこと。", pron: "ディスパレート" },
+            { en: "coalesce", jp: "合体する、融合する", pos: "動詞", definition: "別々のものが一つにまとまること。", pron: "コウアレス" },
+            { en: "mandate", jp: "権限、命令", pos: "名詞", definition: "国民から与えられた権限や、公式な命令。", pron: "マンデイト" },
+            { en: "pivotal", jp: "極めて重要な、中心的な", pos: "形容詞", definition: "成功や発展にとって決定的な役割を果たすこと。", pron: "ピヴォタル" },
+            { en: "scrupulous", jp: "誠実な、綿密な", pos: "形容詞", definition: "細部に至るまで正確で、道徳的に厳密なこと。", pron: "スクルゥプュラス" },
+            { en: "adhere", jp: "固守する、忠実に守る", pos: "動詞", definition: "主義、規則、信念などを堅く守り続けること。", pron: "アドヒア" },
+        ];
+        
+        // 全単語リスト (合計 70 + 20 = 90語)
+        const vocabulary = [...baseVocabulary, ...toeflVocabulary];
+        
+        // --- 3. Tab Management ---
+
+        const contentArea = document.getElementById('contentArea');
+        let currentTab = 'list';
+
+        window.switchTab = (tabId) => {
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio.currentTime = 0;
+            }
+            document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`tab${tabId.charAt(0).toUpperCase() + tabId.slice(1)}`).classList.add('active');
+            currentTab = tabId;
+            renderContent();
+        };
+
+        const renderContent = () => {
+            contentArea.innerHTML = '';
+            
+            switch (currentTab) {
+                case 'list':
+                    renderWordList();
+                    break;
+                case 'pronunciation':
+                    renderPronunciationPractice();
+                    break;
+                case 'exam':
+                    renderExam();
+                    break;
+                case 'tips':
+                    renderTips();
+                    break;
+            }
+        };
+        
+        // --- Tab 4. 学習のコツ (Tips) ---
+        const renderTips = () => {
+            contentArea.innerHTML = `
+                <h2 class="text-xl font-semibold text-indigo-400 mb-6 border-b border-gray-700 pb-2">効果的な単語学習のコツ</h2>
+                
+                <div class="space-y-8 max-h-[500px] overflow-y-auto pr-2">
+                    
+                    <div class="learning-section">
+                        <h3 class="text-lg font-bold text-yellow-400 mb-3 flex items-center">
+                            <span class="text-2xl mr-2">🧠</span> 分散学習と復習の科学
+                        </h3>
+                        <ul class="text-sm text-gray-200 list-disc list-inside space-y-2 ml-4">
+                            <li>**短期集中より分散**: 一度に長時間覚えるよりも、**1日10分を複数回**に分けて学習する方が記憶に定着します。</li>
+                            <li>**テスト効果**: 覚えた単語を声に出して復唱したり、**試験モード**で積極的に思い出す訓練（アクティブ・リコール）をすると、記憶が強化されます。</li>
+                            <li>**睡眠の活用**: **寝る直前**に新しい単語を見て、翌朝に軽く復習すると、睡眠中に記憶が整理され定着率が上がります。</li>
+                        </ul>
+                    </div>
+                    
+                    <div class="learning-section">
+                        <h3 class="text-lg font-bold text-yellow-400 mb-3 flex items-center">
+                            <span class="text-2xl mr-2">🏷️</span> 語源と連想のテクニック
+                        </h3>
+                        <ul class="text-sm text-gray-200 list-disc list-inside space-y-2 ml-4">
+                            <li>**接頭辞・接尾辞**: 単語の部品（**ex-**: 外へ, **sub-**: 下に, **-tion**: 名詞化など）を知ることで、意味を推測できます。例: **excrete** (排泄する) = ex- + 分泌する。</li>
+                            <li>**イメージ連想**: **circumlocution** (遠回しな言い方) $\rightarrow$ *circum-* (周囲) を *locution* (話す) $\rightarrow$ 「周りをぐるぐる話す」のようにイメージで結びつける。</li>
+                            <li>**品詞の意識**: 単語を覚える際に、**[動詞]** なのか **[名詞]** なのかを常に意識することで、文での使い方がわかります。</li>
+                        </ul>
+                    </div>
+
+                    <div class="learning-section">
+                        <h3 class="text-lg font-bold text-yellow-400 mb-3 flex items-center">
+                            <span class="text-2xl mr-2">🔀</span> 混同しやすい単語の区別 (類語)
+                        </h3>
+                        <p class="text-sm text-gray-200 italic mb-2">試験で間違いやすい単語のペアとその違いを理解しましょう。</p>
+                        <ul class="text-sm text-gray-200 list-disc list-inside space-y-2 ml-4">
+                            <li>**secede** (脱退する) VS **rescind** (無効にする): 前者は**組織**からの離脱、後者は**契約や決定**の取り消し。</li>
+                            <li>**ration** (配給) VS **subsidy** (補助金): 前者は**物資**の割り当て、後者は**金銭**の援助。</li>
+                            <li>**bicker** (些細な口論) VS **wrangle** (激しい口論): 争いの**程度**が異なります。</li>
+                        </ul>
+                    </div>
+                </div>
+            `;
+        };
+
+        // --- 4. 単語リスト (Word List - ONLY baseVocabulary displayed) ---
+
+        const renderWordList = () => {
+            contentArea.innerHTML = `
+                <div class="space-y-4">
+                    <h2 class="text-xl font-semibold text-indigo-400">基本単語リスト (${baseVocabulary.length} 語)</h2>
+                    <p class="text-sm text-gray-400">【重要】TOEFLレベルの単語はリストには表示されていませんが、試験の「難しい」モードでのみ出題されます。</p>
+                    <div id="wordList" class="max-h-[500px] overflow-y-auto pr-2 space-y-2">
+                        <!-- List items will be injected here -->
+                    </div>
+                </div>
+            `;
+            const listContainer = document.getElementById('wordList');
+            let html = '';
+            
+            baseVocabulary.forEach((word) => { // 基本単語のみを表示
+                const badgeColor = 'bg-indigo-600 text-indigo-100';
+
+                html += `
+                    <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg shadow-md transition duration-150 hover:bg-gray-600">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center space-x-2">
+                                <span class="text-xs ${badgeColor} px-2 py-0.5 rounded-full font-medium">基本</span>
+                                <p class="text-xs text-indigo-300 font-medium">[${word.pos}]</p>
+                            </div>
+                            <p class="font-bold text-lg text-gray-100">${word.en}</p>
+                            <p class="text-sm text-gray-400 truncate">${word.jp}</p>
+                        </div>
+                        <button onclick="speak('${word.en}')" class="bg-indigo-600 hover:bg-indigo-500 text-white p-2 rounded-full w-9 h-9 flex items-center justify-center ml-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
+                `;
+            });
+            
+            listContainer.innerHTML = html;
+        };
+
+        // --- 5. 発音練習 (Pronunciation Practice - Flashcards) ---
+
+        let pronunciationIndex = 0;
+        let pronunciationWords = [...vocabulary]; 
+
+        const renderPronunciationPractice = () => {
+            pronunciationWords = vocabulary.sort(() => Math.random() - 0.5); 
+            pronunciationIndex = 0;
+
+            contentArea.innerHTML = `
+                <h2 class="text-xl font-semibold text-indigo-400 mb-6">発音フラッシュカード</h2>
+                <div class="flex flex-col items-center space-y-6">
+                    <div id="flashcardContainer" class="w-full max-w-sm h-64 perspective-[1000px]">
+                        <!-- Card content -->
+                    </div>
+                    <div class="flex space-x-4">
+                        <button onclick="nextCard(-1)" class="bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg transition duration-200">
+                            ← 前へ
+                        </button>
+                        <button id="ttsPlayButton" onclick="playCurrentCard()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 px-6 rounded-lg transition duration-200 flex items-center">
+                             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                             再生 (0/0)
+                        </button>
+                        <button onclick="nextCard(1)" class="bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg transition duration-200">
+                            次へ →
+                        </button>
+                    </div>
+                </div>
+            `;
+            showCurrentCard();
+        };
+        
+        window.toggleCard = () => {
+            const card = document.getElementById('flashcard');
+            card.classList.toggle('card-flip');
+        }
+        
+        window.playCurrentCard = () => {
+            const word = pronunciationWords[pronunciationIndex];
+            const textToSpeak = word.en;
+            speak(textToSpeak);
+        }
+
+        window.nextCard = (step) => {
+            pronunciationIndex = (pronunciationIndex + step + pronunciationWords.length) % pronunciationWords.length;
+            showCurrentCard();
+        };
+
+        const showCurrentCard = () => {
+            const cardContainer = document.getElementById('flashcardContainer');
+            const word = pronunciationWords[pronunciationIndex];
+            const total = pronunciationWords.length;
+            
+            document.getElementById('ttsPlayButton').innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                再生 (${pronunciationIndex + 1}/${total})
+            `;
+
+            cardContainer.innerHTML = `
+                <div id="flashcard" onclick="toggleCard()" class="relative w-full h-full transform-style-3d cursor-pointer transition duration-600">
+                    <!-- Front Side (English Word) -->
+                    <div class="flashcard-content absolute w-full h-full bg-indigo-700 rounded-xl shadow-xl p-8 flex flex-col items-center justify-center border border-indigo-500">
+                        <p class="text-xl text-indigo-200 font-medium">単語</p>
+                        <p class="text-4xl font-bold text-white mt-2">${word.en}</p>
+                        <p class="text-lg text-yellow-300 mt-2">${word.pron}</p>
+                        <p class="text-sm text-indigo-300 mt-4">[タップして意味を表示]</p>
+                    </div>
+                    <!-- Back Side (Japanese Meaning) -->
+                    <div class="flashcard-content absolute w-full h-full bg-gray-700 rounded-xl shadow-xl p-8 transform rotate-y-180 flex flex-col items-center justify-center border border-gray-600">
+                        <p class="text-xl text-green-400 font-medium">意味</p>
+                        <p class="text-2xl font-bold text-gray-100 mt-2 text-center">${word.jp}</p>
+                        <p class="text-sm text-gray-400 mt-4">[${word.pos}]</p>
+                    </div>
+                </div>
+            `;
+        };
+
+        // --- 6. 試験 (Exam/Quiz) ---
+
+        let quizQuestions = [];
+        let currentQuizIndex = 0;
+        let score = 0;
+        let mistakes = []; 
+        
+        // Helper function to find word object by meaning
+        const findWordByMeaning = (meaning) => vocabulary.find(w => w.jp === meaning);
+
+
+        const renderExam = () => {
+            currentQuizIndex = 0;
+            score = 0;
+            mistakes = [];
+
+            contentArea.innerHTML = `
+                <h2 class="text-xl font-semibold text-indigo-400 mb-6">語彙力試験設定</h2>
+                <div id="quizSettings" class="bg-gray-700 p-6 rounded-lg shadow-xl space-y-4">
+                    <!-- Question Count Selector -->
+                    <div>
+                        <label for="questionCount" class="block text-sm font-medium text-gray-300 mb-2">問題数を選択:</label>
+                        <select id="questionCount" class="w-full bg-gray-600 border border-gray-500 text-white p-3 rounded-lg focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="10">10問 (標準)</option>
+                            <option value="20">20問</option>
+                            <option value="${baseVocabulary.length}">基本全問 (${baseVocabulary.length}問)</option>
+                            <option value="${vocabulary.length}">全単語 (${vocabulary.length}問)</option>
+                        </select>
+                    </div>
+
+                    <!-- Difficulty Selector (Based on Word Pool) -->
+                    <div>
+                        <label for="difficultyLevel" class="block text-sm font-medium text-gray-300 mb-2">難易度 (出題範囲):</label>
+                        <select id="difficultyLevel" class="w-full bg-gray-600 border border-gray-500 text-white p-3 rounded-lg focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="easy">易しい (基本単語のみ)</option>
+                            <option value="hard">難しい (TOEFLレベル含む)</option>
+                        </select>
+                    </div>
+
+                    <!-- Options Count Selector (Fixed to 4 as a baseline) -->
+                    <input type="hidden" id="optionsCount" value="4">
+                    
+                    <div class="tip-box p-4 rounded-lg mt-6">
+                        <p class="text-yellow-300 font-bold mb-2">💡 TIP: 効率的な学習法</p>
+                        <ul class="text-sm text-gray-200 list-disc list-inside space-y-1">
+                            <li>**多角的な出題**: 単語（英）$\leftrightarrow$ 意味（日）だけでなく、**定義**から単語を当てる問題も出ます。</li>
+                            <li>**難易度「難しい」**：TOEFL頻出の高度な語彙（約20語）を含みます。実力試しや目標点突破を目指す方におすすめです。</li>
+                            <li>**間違い分析**：試験終了後に表示される間違った単語を、リストやフラッシュカードで集中的に復習しましょう。</li>
+                            <li>**品詞の意識**：動詞（V）と名詞（N）など、品詞を意識して覚えると、記憶への定着が高まります。</li>
+                        </ul>
+                    </div>
+                    
+                    <div class="pt-4 border-t border-gray-600 mt-6">
+                        <button id="quizStartButton" onclick="startQuizFromSettings()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-6 rounded-lg transition duration-200">
+                            試験開始
+                        </button>
+                    </div>
+                </div>
+
+                <div id="quizActiveArea" class="hidden space-y-6 mt-6">
+                    <div id="quizQuestion" class="bg-gray-700 p-6 rounded-lg shadow-xl min-h-[120px] flex items-center justify-center">
+                        <!-- Question content -->
+                    </div>
+                    <div id="quizOptions" class="space-y-3">
+                        <!-- Options will be here -->
+                    </div>
+                    
+                    <!-- New: Detailed Option Explanation Area -->
+                    <div id="optionExplanation" class="hidden bg-gray-700 p-4 rounded-lg border border-indigo-500">
+                        <h4 class="text-lg font-bold text-indigo-300 mb-2">選択肢の詳細解説</h4>
+                        <div id="explanationContent" class="text-sm space-y-2"></div>
+                    </div>
+                    <!-- /New -->
+
+                    <div class="flex justify-between items-center pt-4 border-t border-gray-700">
+                        <p id="quizScore" class="text-lg font-semibold text-yellow-400">スコア: 0 / 0</p>
+                        <button id="quizNextButton" onclick="showNextQuestion()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-6 rounded-lg transition duration-200 hidden">
+                            次の問題
+                        </button>
+                    </div>
+                    <div id="quizFeedback" class="text-center text-lg font-bold min-h-[30px]"></div>
+                </div>
+            `;
+        };
+        
+        window.startQuizFromSettings = () => {
+            const count = parseInt(document.getElementById('questionCount').value);
+            const level = document.getElementById('difficultyLevel').value;
+            const optionsCount = parseInt(document.getElementById('optionsCount').value) || 4; // Default to 4
+            
+            // Determine the word pool based on difficulty level
+            const wordPool = level === 'hard' ? vocabulary : baseVocabulary;
+
+            if (count > wordPool.length) {
+                alert(`選択された問題数 (${count}問) は、現在の難易度設定での単語総数 (${wordPool.length}語) を超えています。設定を見直してください。`);
+                return;
+            }
+            
+            quizQuestions = generateQuizQuestions(count, optionsCount, wordPool);
+            currentQuizIndex = 0;
+            score = 0;
+            mistakes = [];
+
+            document.getElementById('quizSettings').classList.add('hidden');
+            document.getElementById('quizActiveArea').classList.remove('hidden');
+            document.getElementById('quizNextButton').classList.add('hidden');
+            
+            showQuestion();
+        };
+
+        const showNextQuestion = () => {
+            currentQuizIndex++;
+            if (currentQuizIndex < quizQuestions.length) {
+                showQuestion();
+            } else {
+                showQuizResults();
+            }
+        };
+
+        const showQuestion = () => {
+            const q = quizQuestions[currentQuizIndex];
+            const container = document.getElementById('quizOptions');
+            const questionDiv = document.getElementById('quizQuestion');
+            const feedbackDiv = document.getElementById('quizFeedback');
+            
+            // Reset feedback and explanation area
+            feedbackDiv.textContent = '';
+            feedbackDiv.className = 'text-center text-lg font-bold min-h-[30px]';
+            document.getElementById('optionExplanation').classList.add('hidden');
+
+            // Set Question Text based on Type
+            let questionText = '';
+            switch (q.type) {
+                case 1: // EN -> JP
+                    questionText = `問題 ${currentQuizIndex + 1}/${quizQuestions.length}: 「${q.en}」の意味はどれですか？`;
+                    break;
+                case 2: // JP -> EN
+                    questionText = `問題 ${currentQuizIndex + 1}/${quizQuestions.length}: 「${q.jp}」に合う英単語はどれですか？`;
+                    break;
+                case 3: // Definition -> EN
+                    questionText = `問題 ${currentQuizIndex + 1}/${quizQuestions.length}: 次の定義に合う英単語はどれですか？\n定義: 「${q.definition}」`;
+                    break;
+            }
+
+            questionDiv.innerHTML = `<p class="text-xl font-bold text-gray-100 text-center whitespace-pre-wrap">${questionText}</p>`;
+            
+            container.innerHTML = '';
+            q.options.forEach((opt, index) => {
+                const button = document.createElement('button');
+                button.className = 'w-full text-left p-4 bg-gray-600 hover:bg-gray-500 rounded-lg text-gray-100 transition duration-150';
+                button.textContent = `${index + 1}. ${q.type === 1 ? opt.jp : opt.en}`; // Option text changes based on type
+                button.onclick = () => checkAnswer(opt, button, q); 
+                button.disabled = false;
+                container.appendChild(button);
+            });
+            
+            document.getElementById('quizNextButton').classList.add('hidden');
+        };
+
+        const checkAnswer = (selectedOption, clickedButton, questionData) => {
+            // Disable all buttons
+            document.querySelectorAll('#quizOptions button').forEach(btn => btn.disabled = true);
+            
+            const isCorrect = selectedOption.isCorrect;
+            const feedbackDiv = document.getElementById('quizFeedback');
+            const explanationArea = document.getElementById('explanationContent');
+            
+            const correctAnswer = questionData.options.find(opt => opt.isCorrect);
+            const selectedText = questionData.type === 1 ? selectedOption.jp : selectedOption.en;
+            const correctText = questionData.type === 1 ? correctAnswer.jp : correctAnswer.en;
+
+            if (isCorrect) {
+                score++;
+                clickedButton.classList.add('correct-answer');
+                feedbackDiv.textContent = '正解です！';
+                feedbackDiv.classList.remove('text-red-400');
+                feedbackDiv.classList.add('text-green-400');
+            } else {
+                // Track mistake for detailed analysis
+                // Find the full word object for the correct answer
+                const correctWordObject = vocabulary.find(w => w.jp === correctAnswer.jp || w.en === correctAnswer.en);
+
+                mistakes.push({
+                    questionType: questionData.type,
+                    prompt: questionData.type === 1 ? questionData.en : (questionData.type === 2 ? questionData.jp : questionData.definition),
+                    correctWord: correctWordObject ? correctWordObject.en : correctText,
+                    correctMeaning: correctWordObject ? correctWordObject.jp : correctText,
+                    userAnswer: selectedText,
+                    pos: correctWordObject ? correctWordObject.pos : '不明'
+                });
+
+                clickedButton.classList.add('incorrect-answer');
+                feedbackDiv.textContent = '不正解です...';
+                feedbackDiv.classList.remove('text-green-400');
+                feedbackDiv.classList.add('text-red-400');
+            }
+            
+            // --- Display All Option Explanations ---
+            let expHtml = '';
+            questionData.options.forEach(opt => {
+                const optionText = questionData.type === 1 ? opt.jp : opt.en;
+                // Find the word object corresponding to the option's meaning (for Type 1: JP) or the word itself (for Type 2/3: EN)
+                const correctWord = questionData.type === 1 ? findWordByMeaning(opt.jp) : vocabulary.find(w => w.en === opt.en);
+                const isOptionCorrect = opt.isCorrect;
+                
+                let definition;
+                let classColor;
+
+                if (isOptionCorrect) {
+                    definition = correctWord ? `**${correctWord.en}** (${correctWord.pos}): ${correctWord.definition} (正解)` : '定義不明 (正解)';
+                    classColor = 'text-green-400';
+                } else if (correctWord) {
+                    // Distractor meaning is the correct word's definition
+                    definition = `**${correctWord.en}** (${correctWord.pos}): ${correctWord.definition}`;
+                    classColor = 'text-gray-300';
+                } else {
+                    // Should not happen if all words are in vocabulary
+                    definition = `対応する単語の定義が見つかりません。`;
+                    classColor = 'text-gray-400';
+                }
+                
+                expHtml += `<p class="${classColor}"><span class="font-bold">${optionText}</span>: ${definition}</p>`;
+                
+                // Highlight the correct answer button
+                document.querySelectorAll('#quizOptions button').forEach(btn => {
+                    if (btn.textContent.includes(optionText) && isOptionCorrect) {
+                        btn.classList.add('correct-answer');
+                    }
+                });
+            });
+
+            explanationArea.innerHTML = expHtml;
+            document.getElementById('optionExplanation').classList.remove('hidden');
+
+            document.getElementById('quizScore').textContent = `スコア: ${score} / ${currentQuizIndex + 1}`;
+            document.getElementById('quizNextButton').classList.remove('hidden');
+        };
+
+        const showQuizResults = () => {
+            const resultDiv = document.getElementById('quizActiveArea');
+            let analysisHtml = '';
+
+            if (mistakes.length > 0) {
+                // Group mistakes by word for consolidated analysis
+                const mistakeMap = new Map();
+                mistakes.forEach(m => {
+                    if (!mistakeMap.has(m.correctWord)) {
+                        mistakeMap.set(m.correctWord, { 
+                            word: m.correctWord,
+                            pos: m.pos,
+                            correctMeaning: m.correctMeaning,
+                            count: 0,
+                            timesAnswered: 0,
+                            prompts: []
+                        });
+                    }
+                    const data = mistakeMap.get(m.correctWord);
+                    data.count++;
+                    data.prompts.push({ type: m.questionType, prompt: m.prompt, userAnswer: m.userAnswer });
+                });
+
+                analysisHtml = `
+                    <h3 class="text-2xl font-bold text-red-400 mt-8 mb-4 border-b border-gray-600 pb-2">間違った単語の分析 (${mistakes.length} 回の間違い / ${mistakeMap.size} 種類の単語)</h3>
+                    <div class="space-y-6">
+                        ${Array.from(mistakeMap.values()).map(m => {
+                            const fullWordData = vocabulary.find(w => w.en === m.word);
+                            return `
+                                <div class="bg-gray-700 p-4 rounded-lg border border-red-500">
+                                    <p class="text-xl font-bold text-gray-100">${m.word} <span class="text-sm text-indigo-300"> [${m.pos}] (${m.count}回間違い)</span></p>
+                                    <p class="text-sm text-green-400 mt-1">✅ 正解の意味: ${m.correctMeaning}</p>
+                                    <p class="text-sm text-gray-400 italic">定義: ${fullWordData ? fullWordData.definition : '定義不明'}</p>
+                                    <p class="text-sm text-yellow-300 mt-2 font-medium">復習ポイント:</p>
+                                    <ul class="list-disc list-inside text-sm text-gray-300 ml-4">
+                                        ${m.prompts.map(p => {
+                                            const promptType = p.type === 1 ? '英→日' : (p.type === 2 ? '日→英' : '定義→英');
+                                            return `<li>[${promptType}] ${p.prompt} に不正解 (誤答: ${p.userAnswer})</li>`;
+                                        }).join('')}
+                                    </ul>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            } else {
+                 analysisHtml = `
+                    <h3 class="text-2xl font-bold text-green-400 mt-8 mb-4">お見事！全問正解です！</h3>
+                `;
+            }
+
+            resultDiv.innerHTML = `
+                <div class="text-center p-8 bg-gray-700 rounded-lg shadow-xl">
+                    <h3 class="text-3xl font-bold text-indigo-400 mb-4">試験終了！</h3>
+                    <p class="text-4xl font-extrabold text-yellow-400 mb-6">最終スコア: ${score} / ${quizQuestions.length}</p>
+                    <button onclick="renderExam()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-6 rounded-lg transition duration-200">
+                        設定に戻る / もう一度挑戦
+                    </button>
+                </div>
+                ${analysisHtml}
+            `;
+            resultDiv.classList.remove('hidden');
+        };
+        
+        // --- Quiz Generation Logic ---
+        
+        const generateQuizQuestions = (count, optionsCount, wordPool) => {
+            // 1. Shuffle selected word pool
+            const shuffledWords = [...wordPool].sort(() => Math.random() - 0.5);
+            const questions = [];
+            
+            // 2. Select the required number of words for questions
+            const selectedWords = shuffledWords.slice(0, count);
+            
+            // 3. Create a meaning pool for distractor options (using the full vocabulary for challenging distractors)
+            const distractorPoolJP = vocabulary.map(w => w.jp);
+            const distractorPoolEN = vocabulary.map(w => w.en);
+            const incorrectCount = optionsCount - 1; 
+
+            selectedWords.forEach(correctWord => {
+                // Randomly select question type (1: EN->JP, 2: JP->EN, 3: Definition->EN)
+                const type = Math.floor(Math.random() * 3) + 1; 
+                
+                let options = [];
+                let incorrectDistractors = new Set();
+                let correctOption = null;
+
+                // Determine correct option structure and distractors based on type
+                if (type === 1) { // EN -> JP (Prompt: EN, Options: JP)
+                    correctOption = { jp: correctWord.jp, en: correctWord.en, isCorrect: true };
+                    // Distractors are Japanese meanings
+                    while (incorrectDistractors.size < incorrectCount) {
+                        const randomMeaning = distractorPoolJP[Math.floor(Math.random() * distractorPoolJP.length)];
+                        const correspondingWord = findWordByMeaning(randomMeaning);
+                        if (randomMeaning !== correctWord.jp && !incorrectDistractors.has(randomMeaning) && correspondingWord) {
+                            incorrectDistractors.add(randomMeaning);
+                        }
+                    }
+                    options = [correctOption, ...Array.from(incorrectDistractors).map(jp => ({ jp: jp, en: findWordByMeaning(jp).en, isCorrect: false }))];
+
+                } else { // Type 2 (JP -> EN) or Type 3 (Definition -> EN). (Options: EN)
+                    correctOption = { en: correctWord.en, jp: correctWord.jp, isCorrect: true };
+                    // Distractors are English words
+                    while (incorrectDistractors.size < incorrectCount) {
+                        const randomWord = distractorPoolEN[Math.floor(Math.random() * distractorPoolEN.length)];
+                        const correspondingWord = vocabulary.find(w => w.en === randomWord);
+                        if (randomWord !== correctWord.en && !incorrectDistractors.has(randomWord) && correspondingWord) {
+                            incorrectDistractors.add(randomWord);
+                        }
+                    }
+                    
+                    options = [correctOption, ...Array.from(incorrectDistractors).map(en => {
+                        const wordObj = vocabulary.find(w => w.en === en) || { en: en, jp: '意味不明' }; // Fallback
+                        return { en: wordObj.en, jp: wordObj.jp, isCorrect: false };
+                    })];
+                }
+
+                // 5. Shuffle options and format the question
+                options.sort(() => Math.random() - 0.5);
+
+                questions.push({
+                    en: correctWord.en, // The target English word
+                    jp: correctWord.jp, // The target Japanese meaning
+                    definition: correctWord.definition, // The target definition
+                    type: type,
+                    options: options,
+                    correctPos: correctWord.pos 
+                });
+            });
+            
+            return questions;
+        };
+
+
+        // --- 7. Initialization ---
+
+        window.onload = () => {
+            renderContent();
+        };
+        
+    </script>
+</body>
+</html>
